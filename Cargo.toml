@@ -7,7 +7,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
-viewkit = { git = "https://github.com/mochiOS/viewkit", rev = "8f3777a5db0184a154ede23ad08cf396c6531f9e" }
+viewkit = { git = "https://github.com/mochiOS/viewkit", rev = "be3635f9929ca5886ef378d3b75f6849b3dcd4bb" }
 
 [[bin]]
 name = "keyboard"

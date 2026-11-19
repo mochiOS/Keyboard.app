@@ -80,19 +80,29 @@ struct LayoutPreview {
 
 impl View for LayoutPreview {
     fn measure(&self, constraints: Constraints, _: &mut MeasureContext<'_>) -> Size {
+        let theme = Theme::current();
+        let layout = &self.layouts[self.selected];
+        let width = layout.preferred_width(constraints.maximum.width, &theme);
         constraints.constrain(Size::new(
             constraints.maximum.width,
-            SoftwareKeyboard::height(&self.layouts, &Theme::current()),
+            layout.preferred_height(width, &theme),
         ))
     }
 
     fn paint(&self, bounds: Rect, context: &mut PaintContext<'_>) {
         let mut keyboard = SoftwareKeyboard::default();
         keyboard.selected = self.selected;
+        let layout = &self.layouts[self.selected];
+        let width = layout.preferred_width(bounds.size.width, context.theme);
         keyboard.paint(
             &self.layouts,
-            bounds,
-            self.layouts[self.selected].kana,
+            Rect::new(
+                bounds.origin.x + (bounds.size.width - width) * 0.5,
+                bounds.origin.y,
+                width,
+                bounds.size.height,
+            ),
+            layout.kana,
             context,
         );
     }
