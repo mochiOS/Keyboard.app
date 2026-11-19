@@ -1,0 +1,22 @@
+format = 1
+
+[package]
+provenance = "built-in"
+id = "org.mochios.keyboard"
+name = "Keyboard"
+version = "0.1.0"
+revision = 1
+vendor = "mochiOS"
+kind = "application"
+architecture = "x86_64"
+abi = "mochios-1"
+
+[application]
+entry = "entry.elf"
+description = "On-screen input for US, JIS and Japanese flick layouts"
+resources = ["keyboard.layout"]
+
+[[binary]]
+path = "/system/applications/Keyboard.app/entry.elf"
+kind = "application"
+requires = ["ipc.client", "ipc.server", "window.create", "fs.write.user"]

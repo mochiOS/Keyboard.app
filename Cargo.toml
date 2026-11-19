@@ -1,0 +1,23 @@
+[workspace]
+
+[package]
+name = "keyboard"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+viewkit = { git = "https://github.com/mochiOS/viewkit", rev = "8f3777a5db0184a154ede23ad08cf396c6531f9e" }
+
+[[bin]]
+name = "keyboard"
+path = "src/main.rs"
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("mochios"))'] }

@@ -1,0 +1,20 @@
+[US]
+`|~ 1|! 2|@ 3|# 4|$ 5|% 6|^ 7|& 8|* 9|( 0|) -|_ =|+ @erase
+q w e r t y u i o p [|{ ]|} U+005C|U+007C
+a s d f g h j k l ;|: '|U+0022 @return
+@shift z x c v b n m ,|< .|> /|? @shift
+@layout @ime @space @hide
+
+[JIS]
+1|! 2|U+0022 3|# 4|$ 5|% 6|& 7|' 8|( 9|) 0 -|= ^|~ ¥|U+007C @erase
+q w e r t y u i o p @|` [|{
+a s d f g h j k l ;|+ :|* ]|} @return
+@shift z x c v b n m ,|< .|> /|? U+005C|_ @shift
+@layout @ime @space @hide
+
+[かな]
++あいうえお +かきくけこ +さしすせそ @erase
++たちつてと +なにぬねの +はひふへほ @space
++まみむめも +や-ゆ-よ +らりるれろ @return
+゛ +わをんー- +、。？！・ @hide
+@layout @ime
