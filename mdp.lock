@@ -1,0 +1,10 @@
+{
+  "dependencies": [],
+  "format": 1,
+  "sdk": {
+    "abi": "mochios-1",
+    "id": "ea127b56994781fb1d681021dc28c174a35fe024343f3cb07ec1bc73b399f746",
+    "kind": "built-source-sdk",
+    "target": "x86_64-mochios"
+  }
+}
