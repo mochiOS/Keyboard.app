@@ -61,7 +61,7 @@ impl App for Keyboard {
     }
 
     fn window(&self) -> WindowOptions {
-        WindowOptions::new("Keyboard")
+        WindowOptions::new("Keyboard").compact()
     }
 
     fn body(&self, _: &ViewContext) -> Self::Body {
