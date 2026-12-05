@@ -19,4 +19,4 @@ resources = ["keyboard.layout"]
 [[binary]]
 path = "/system/applications/Keyboard.app/entry.elf"
 kind = "application"
-requires = ["ipc.client", "ipc.server", "window.create", "fs.write.user"]
+requires = ["ipc.client", "ipc.server", "window.create", "settings.read", "fs.write.user"]
