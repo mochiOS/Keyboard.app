@@ -86,8 +86,8 @@ impl Keyboard {
             theme.layout.segmented_control_height + 2.0 * theme.layout.segmented_control_inset;
         let body_height =
             padding + selector_height + StackGap::Medium.resolve(&theme.spacing) + preview_height;
-        let titlebar = viewkit::decoration::metrics::TITLE_BAR_HEIGHT as f32;
-        Size::new(width, (body_height + titlebar).ceil())
+        // WindowOptions sizes the client surface. The desktop adds the title bar.
+        Size::new(width, body_height.ceil())
     }
 
     fn scrollable_content(&self, theme: &Theme) -> Scroll {
@@ -232,12 +232,11 @@ mod tests {
     }
 
     #[test]
-    fn the_initial_height_fits_all_three_layouts_without_a_blank_footer() {
+    fn the_initial_client_height_matches_the_tallest_layout() {
         use viewkit::typography::TextMeasurer;
 
         let app = Keyboard::new();
-        let titlebar = viewkit::decoration::metrics::TITLE_BAR_HEIGHT as f32;
-        for theme in [Theme::LIGHT, Theme::DARK] {
+        for theme in [Theme::MATERIAL_LIGHT, Theme::MATERIAL_DARK] {
             let window = app.initial_size(&theme);
             let mut text_measurer = TextMeasurer::new();
             let mut context = MeasureContext {
@@ -252,10 +251,10 @@ mod tests {
                     Constraints::loose(Size::new(window.width, f32::INFINITY)),
                     &mut context,
                 );
-                assert!(content.height <= window.height - titlebar);
+                assert!(content.height <= window.height);
                 tallest = tallest.max(content.height);
             }
-            assert!(window.height - titlebar - tallest < 1.0);
+            assert_eq!(window.height, tallest.ceil());
             assert!(window.height < theme.layout.compact_window_height);
         }
     }
