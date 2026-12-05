@@ -7,10 +7,40 @@ use viewkit::view::{Constraints, MeasureContext, PaintContext};
 
 const BUILTIN: &str = "org.mochios.keyboard";
 
+#[derive(Clone)]
+struct LayoutPreference {
+    choice: State<usize>,
+    applied: State<usize>,
+    error: State<Option<String>>,
+}
+
+impl LayoutPreference {
+    fn new(applied: usize) -> Self {
+        Self {
+            choice: State::new(applied),
+            applied: State::new(applied),
+            error: State::new(None),
+        }
+    }
+
+    fn apply<E: std::fmt::Display>(&self, requested: usize, save: impl FnOnce() -> Result<(), E>) {
+        match save() {
+            Ok(()) => {
+                self.applied.set(requested);
+                self.error.set(None);
+            }
+            Err(reason) => {
+                self.choice.set(self.applied.get());
+                self.error.set(Some(format!("Could not save the keyboard layout: {reason}")));
+            }
+        }
+    }
+}
+
 struct Keyboard {
     layouts: Rc<Vec<KeyboardLayout>>,
-    selected: State<usize>,
-    error: State<Option<String>>,
+    preference: LayoutPreference,
+    layout_selection: SegmentedControlInteractionState,
 }
 
 impl App for Keyboard {
@@ -25,8 +55,8 @@ impl App for Keyboard {
             .unwrap_or(0);
         Self {
             layouts: Rc::new(layouts),
-            selected: State::new(selected),
-            error: State::new(None),
+            preference: LayoutPreference::new(selected),
+            layout_selection: SegmentedControlInteractionState::new(),
         }
     }
 
@@ -35,41 +65,37 @@ impl App for Keyboard {
     }
 
     fn body(&self, _: &ViewContext) -> Self::Body {
-        let mut controls = HStack::new().gap(StackGap::Small);
-        for (index, layout) in self.layouts.iter().enumerate() {
-            let key = format!("{BUILTIN}/{}", layout.name);
-            let selected = self.selected.clone();
-            let error = self.error.clone();
-            let style = if selected.get() == index {
-                ButtonStyle::Accent
-            } else {
-                ButtonStyle::Standard
-            };
-            controls = controls.child(Button::new(&layout.name).style(style).on_click(move || {
-                match save_preferred_layout(&key) {
-                    Ok(()) => {
-                        selected.set(index);
-                        error.set(None);
-                    }
-                    Err(reason) => error.set(Some(format!(
-                        "Could not save the keyboard layout: {reason}"
-                    ))),
-                }
-            }));
-        }
-        let content = VStack::new()
+        let mut content = VStack::new()
             .gap(StackGap::Medium)
             .alignment(StackAlignment::Stretch)
-            .child(controls)
+            .child(self.layout_picker())
             .child(LayoutPreview {
                 layouts: self.layouts.clone(),
-                selected: self.selected.get(),
+                selected: self.preference.applied.get(),
             });
-        if let Some(error) = self.error.get() {
-            Box::new(Padding::all(16.0).content(content.child(Text::caption(error))))
-        } else {
-            Box::new(Padding::all(16.0).content(content))
+        if let Some(error) = self.preference.error.get() {
+            content = content.child(Text::caption(error));
         }
+        Box::new(Padding::all(Theme::current().spacing.medium).content(content))
+    }
+}
+
+impl Keyboard {
+    fn layout_picker(&self) -> SegmentedControl {
+        let mut layouts = SegmentedControl::with_interaction(
+            self.preference.choice.binding(),
+            self.layout_selection.clone(),
+        )
+        .accessibility_label("Keyboard layout");
+        for (index, layout) in self.layouts.iter().enumerate() {
+            layouts = layouts.item(index, &layout.name);
+        }
+        let available = self.layouts.clone();
+        let preference = self.preference.clone();
+        layouts.on_change(move |index| {
+            let key = format!("{BUILTIN}/{}", available[index].name);
+            preference.apply(index, || save_preferred_layout(&key));
+        })
     }
 }
 
@@ -115,6 +141,54 @@ fn main() -> Result<(), ViewKitError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saving_failure_restores_the_applied_layout_and_preserves_the_preview() {
+        let preference = LayoutPreference::new(0);
+        preference.choice.set(1);
+        preference.apply(1, || Ok::<(), &str>(()));
+        assert_eq!(preference.applied.get(), 1);
+        assert_eq!(preference.choice.get(), 1);
+
+        preference.choice.set(2);
+        preference.apply(2, || Err("read-only"));
+        assert_eq!(preference.applied.get(), 1);
+        assert_eq!(preference.choice.get(), 1);
+        assert!(preference.error.get().unwrap().contains("read-only"));
+    }
+
+    #[test]
+    fn the_layout_picker_exposes_one_checked_option_at_narrow_and_normal_widths() {
+        use viewkit::{
+            accessibility::AccessibilityRole,
+            draw_command::DisplayList,
+            typography::TextMeasurer,
+        };
+        let app = Keyboard {
+            layouts: Rc::new(parse_layouts(include_str!("../keyboard.layout")).unwrap()),
+            preference: LayoutPreference::new(1),
+            layout_selection: SegmentedControlInteractionState::new(),
+        };
+        for width in [360., 700.] {
+            let bounds = Rect::new(0., 0., width, 460.);
+            let theme = Theme::current();
+            let mut list = DisplayList::new();
+            let mut text = TextMeasurer::new();
+            let mut nodes = Vec::new();
+            app.layout_picker().paint(
+                bounds,
+                &mut PaintContext::new(&mut list, &theme, &theme.typography, &mut text)
+                    .with_viewport_bounds(bounds)
+                    .with_accessibility_nodes(&mut nodes),
+            );
+            let radios = nodes.iter().filter(|node| node.role == AccessibilityRole::RadioButton).collect::<Vec<_>>();
+            assert_eq!(radios.len(), 3);
+            assert_eq!(radios.iter().filter(|node| node.checked == Some(true)).count(), 1);
+            assert!(radios.iter().any(|node| node.label.as_deref() == Some("JIS") && node.selected));
+            assert!(radios.iter().all(|node| node.focusable && node.bounds.size.width > 0.
+                && node.bounds.origin.x + node.bounds.size.width <= width));
+        }
+    }
 
     #[test]
     fn the_bundle_provides_us_jis_and_flick() {
