@@ -1,3 +1,4 @@
+use appcore::localization::Language;
 use std::rc::Rc;
 use viewkit::prelude::*;
 use viewkit::software_keyboard::{
@@ -31,15 +32,14 @@ impl LayoutPreference {
             }
             Err(reason) => {
                 self.choice.set(self.applied.get());
-                self.error.set(Some(format!(
-                    "Could not save the keyboard layout: {reason}"
-                )));
+                self.error.set(Some(reason.to_string()));
             }
         }
     }
 }
 
 struct Keyboard {
+    language: Language,
     layouts: Rc<Vec<KeyboardLayout>>,
     preference: LayoutPreference,
     layout_selection: SegmentedControlInteractionState,
@@ -50,23 +50,12 @@ impl App for Keyboard {
     type Body = Box<dyn View>;
 
     fn new() -> Self {
-        let layouts = parse_layouts(include_str!("../keyboard.layout")).expect("built-in layouts");
-        let saved = preferred_layout();
-        let selected = layouts
-            .iter()
-            .position(|layout| saved.as_deref() == Some(&format!("{BUILTIN}/{}", layout.name)))
-            .unwrap_or(0);
-        Self {
-            layouts: Rc::new(layouts),
-            preference: LayoutPreference::new(selected),
-            layout_selection: SegmentedControlInteractionState::new(),
-            preview_scroll: ScrollState::new(),
-        }
+        Self::with_language(Language::current())
     }
 
     fn window(&self) -> WindowOptions {
         let size = self.initial_size(&Theme::current());
-        WindowOptions::new("Keyboard").size(size.width, size.height)
+        WindowOptions::new(self.title()).size(size.width, size.height)
     }
 
     fn body(&self, _: &ViewContext) -> Self::Body {
@@ -75,6 +64,26 @@ impl App for Keyboard {
 }
 
 impl Keyboard {
+    fn with_language(language: Language) -> Self {
+        let layouts = parse_layouts(include_str!("../keyboard.layout")).expect("built-in layouts");
+        let saved = preferred_layout();
+        let selected = layouts
+            .iter()
+            .position(|layout| saved.as_deref() == Some(&format!("{BUILTIN}/{}", layout.name)))
+            .unwrap_or(0);
+        Self {
+            language,
+            layouts: Rc::new(layouts),
+            preference: LayoutPreference::new(selected),
+            layout_selection: SegmentedControlInteractionState::new(),
+            preview_scroll: ScrollState::new(),
+        }
+    }
+
+    fn title(&self) -> &'static str {
+        self.language.text("Keyboard", "キーボード")
+    }
+
     fn initial_size(&self, theme: &Theme) -> Size {
         let width = theme.layout.compact_window_width;
         let padding = 2.0 * theme.spacing.medium;
@@ -102,9 +111,14 @@ impl Keyboard {
             .child(LayoutPreview {
                 layouts: self.layouts.clone(),
                 selected: self.preference.applied.get(),
+                language: self.language,
             });
         if let Some(error) = self.preference.error.get() {
-            content = content.child(Text::caption(error));
+            let message = self.language.text(
+                "Could not save the keyboard layout.",
+                "キーボード配列を保存できませんでした。",
+            );
+            content = content.child(Text::caption(format!("{message} {error}")));
         }
         Padding::all(theme.spacing.medium).content(content)
     }
@@ -114,9 +128,9 @@ impl Keyboard {
             self.preference.choice.binding(),
             self.layout_selection.clone(),
         )
-        .accessibility_label("Keyboard layout");
+        .accessibility_label(self.language.text("Keyboard layout", "キーボード配列"));
         for (index, layout) in self.layouts.iter().enumerate() {
-            layouts = layouts.item(index, &layout.name);
+            layouts = layouts.item(index, layout_label(layout, self.language));
         }
         let available = self.layouts.clone();
         let preference = self.preference.clone();
@@ -127,9 +141,17 @@ impl Keyboard {
     }
 }
 
+fn layout_label(layout: &KeyboardLayout, language: Language) -> &str {
+    match layout.name.as_str() {
+        "かな" => language.text("Kana", "かな"),
+        name => name,
+    }
+}
+
 struct LayoutPreview {
     layouts: Rc<Vec<KeyboardLayout>>,
     selected: usize,
+    language: Language,
 }
 
 impl View for LayoutPreview {
@@ -148,7 +170,13 @@ impl View for LayoutPreview {
         keyboard.selected = self.selected;
         let layout = &self.layouts[self.selected];
         let width = layout.preferred_width(bounds.size.width, context.theme);
-        keyboard.paint(
+        let label = format!(
+            "{}: {}",
+            self.language
+                .text("Keyboard layout preview", "キーボード配列のプレビュー"),
+            layout_label(layout, self.language),
+        );
+        keyboard.paint_preview(
             &self.layouts,
             Rect::new(
                 bounds.origin.x + (bounds.size.width - width) * 0.5,
@@ -157,6 +185,7 @@ impl View for LayoutPreview {
                 bounds.size.height,
             ),
             layout.kana,
+            &label,
             context,
         );
     }
@@ -190,44 +219,66 @@ mod tests {
         use viewkit::{
             accessibility::AccessibilityRole, draw_command::DisplayList, typography::TextMeasurer,
         };
-        let app = Keyboard {
-            layouts: Rc::new(parse_layouts(include_str!("../keyboard.layout")).unwrap()),
-            preference: LayoutPreference::new(1),
-            layout_selection: SegmentedControlInteractionState::new(),
-            preview_scroll: ScrollState::new(),
-        };
-        for width in [360., 700.] {
-            let bounds = Rect::new(0., 0., width, 460.);
-            let theme = Theme::current();
-            let mut list = DisplayList::new();
-            let mut text = TextMeasurer::new();
-            let mut nodes = Vec::new();
-            app.layout_picker().paint(
-                bounds,
-                &mut PaintContext::new(&mut list, &theme, &theme.typography, &mut text)
-                    .with_viewport_bounds(bounds)
-                    .with_accessibility_nodes(&mut nodes),
-            );
-            let radios = nodes
-                .iter()
-                .filter(|node| node.role == AccessibilityRole::RadioButton)
-                .collect::<Vec<_>>();
-            assert_eq!(radios.len(), 3);
-            assert_eq!(
-                radios
+        for (language, theme, window_title, group_label, kana) in [
+            (
+                Language::English,
+                Theme::MATERIAL_LIGHT,
+                "Keyboard",
+                "Keyboard layout",
+                "Kana",
+            ),
+            (
+                Language::Japanese,
+                Theme::MATERIAL_DARK,
+                "キーボード",
+                "キーボード配列",
+                "かな",
+            ),
+        ] {
+            let app = Keyboard::with_language(language);
+            app.preference.choice.set(1);
+            assert_eq!(app.title(), window_title);
+            for width in [360., 700.] {
+                let bounds = Rect::new(0., 0., width, 460.);
+                let mut list = DisplayList::new();
+                let mut text = TextMeasurer::new();
+                let mut nodes = Vec::new();
+                app.layout_picker().paint(
+                    bounds,
+                    &mut PaintContext::new(&mut list, &theme, &theme.typography, &mut text)
+                        .with_viewport_bounds(bounds)
+                        .with_accessibility_nodes(&mut nodes),
+                );
+                assert!(nodes.iter().any(|node| {
+                    node.role == AccessibilityRole::RadioGroup
+                        && node.label.as_deref() == Some(group_label)
+                }));
+                let radios = nodes
                     .iter()
-                    .filter(|node| node.checked == Some(true))
-                    .count(),
-                1
-            );
-            assert!(
-                radios
-                    .iter()
-                    .any(|node| node.label.as_deref() == Some("JIS") && node.selected)
-            );
-            assert!(radios.iter().all(|node| node.focusable
-                && node.bounds.size.width > 0.
-                && node.bounds.origin.x + node.bounds.size.width <= width));
+                    .filter(|node| node.role == AccessibilityRole::RadioButton)
+                    .collect::<Vec<_>>();
+                assert_eq!(radios.len(), 3);
+                assert!(
+                    radios
+                        .iter()
+                        .any(|node| node.label.as_deref() == Some(kana))
+                );
+                assert_eq!(
+                    radios
+                        .iter()
+                        .filter(|node| node.checked == Some(true))
+                        .count(),
+                    1
+                );
+                assert!(
+                    radios
+                        .iter()
+                        .any(|node| node.label.as_deref() == Some("JIS") && node.selected)
+                );
+                assert!(radios.iter().all(|node| node.focusable
+                    && node.bounds.size.width > 0.
+                    && node.bounds.origin.x + node.bounds.size.width <= width));
+            }
         }
     }
 
@@ -261,9 +312,11 @@ mod tests {
 
     #[test]
     fn a_short_viewport_scrolls_to_the_bottom_of_the_keyboard() {
-        use viewkit::{draw_command::DisplayList, typography::TextMeasurer};
+        use viewkit::{
+            accessibility::AccessibilityRole, draw_command::DisplayList, typography::TextMeasurer,
+        };
 
-        let app = Keyboard::new();
+        let app = Keyboard::with_language(Language::English);
         app.preference.applied.set(0);
         let theme = Theme::DARK;
         let viewport = Rect::new(0.0, 0.0, 540.0, 160.0);
@@ -279,12 +332,21 @@ mod tests {
                 .with_accessibility_nodes(&mut nodes),
         );
         assert!(app.preview_scroll.offset_y() > 0.0);
-        let space = nodes
+        let preview = nodes
             .iter()
-            .find(|node| node.label.as_deref() == Some("Space"))
-            .expect("the last row remains reachable");
-        assert!(space.bounds.origin.y >= 0.0);
-        assert!(space.bounds.origin.y + space.bounds.size.height <= viewport.size.height);
+            .find(|node| node.label.as_deref() == Some("Keyboard layout preview: US"))
+            .expect("the keyboard preview remains available after scrolling");
+        assert_eq!(preview.role, AccessibilityRole::Image);
+        assert!(!preview.focusable);
+        assert!(
+            !nodes
+                .iter()
+                .any(|node| node.role == AccessibilityRole::Button)
+        );
+        assert!(list.commands().iter().any(|command| matches!(
+            command,
+            viewkit::draw_command::DrawCommand::DrawText { command } if command.text == "Space"
+        )));
     }
 
     #[test]

@@ -7,6 +7,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+appcore = { package = "mochios-appcore", git = "https://github.com/mochiOS/devkit" }
 viewkit = { git = "https://github.com/mochiOS/viewkit", rev = "be3635f9929ca5886ef378d3b75f6849b3dcd4bb" }
 
 [[bin]]
