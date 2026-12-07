@@ -107,19 +107,20 @@ impl Keyboard {
         let mut content = VStack::new()
             .gap(StackGap::Medium)
             .alignment(StackAlignment::Stretch)
-            .child(self.layout_picker())
-            .child(LayoutPreview {
-                layouts: self.layouts.clone(),
-                selected: self.preference.applied.get(),
-                language: self.language,
-            });
+            .child(self.layout_picker());
         if let Some(error) = self.preference.error.get() {
             let message = self.language.text(
                 "Could not save the keyboard layout.",
                 "キーボード配列を保存できませんでした。",
             );
-            content = content.child(Text::caption(format!("{message} {error}")));
+            content = content
+                .child(Text::body(format!("{message} {error}")).color(theme.colors.destructive));
         }
+        content = content.child(LayoutPreview {
+            layouts: self.layouts.clone(),
+            selected: self.preference.applied.get(),
+            language: self.language,
+        });
         Padding::all(theme.spacing.medium).content(content)
     }
 
@@ -279,6 +280,62 @@ mod tests {
                     && node.bounds.size.width > 0.
                     && node.bounds.origin.x + node.bounds.size.width <= width));
             }
+        }
+    }
+
+    #[test]
+    fn the_save_error_is_visible_without_scrolling_past_the_preview() {
+        use viewkit::{
+            accessibility::AccessibilityRole, draw_command::DisplayList, typography::TextMeasurer,
+        };
+
+        for (language, theme, message) in [
+            (
+                Language::English,
+                Theme::MATERIAL_LIGHT,
+                "Could not save the keyboard layout.",
+            ),
+            (
+                Language::Japanese,
+                Theme::MATERIAL_DARK,
+                "キーボード配列を保存できませんでした。",
+            ),
+        ] {
+            let mut app = Keyboard::with_language(language);
+            app.preference = LayoutPreference::new(2);
+            app.preference.choice.set(1);
+            app.preference.apply(1, || Err("read-only"));
+            let viewport = Rect::new(0., 0., 360., 160.);
+            let mut display = DisplayList::new();
+            let mut text = TextMeasurer::new();
+            let mut nodes = Vec::new();
+            app.scrollable_content(&theme).paint(
+                viewport,
+                &mut PaintContext::new(&mut display, &theme, &theme.typography, &mut text)
+                    .with_viewport_bounds(viewport)
+                    .with_accessibility_nodes(&mut nodes),
+            );
+            let picker = nodes
+                .iter()
+                .find(|node| node.role == AccessibilityRole::RadioGroup)
+                .expect("the selector remains on screen");
+            let status = nodes
+                .iter()
+                .find(|node| {
+                    node.label.as_deref().is_some_and(|label| {
+                        label.starts_with(message) && label.ends_with("read-only")
+                    })
+                })
+                .expect("save error is visible below the layout selector");
+            assert!(status.bounds.origin.y >= picker.bounds.origin.y + picker.bounds.size.height);
+            assert!(
+                status.bounds.origin.y + status.bounds.size.height <= viewport.size.height,
+                "save error is visible below the layout selector: {:?}",
+                status.bounds
+            );
+            assert_eq!(app.preview_scroll.offset_y(), 0.0);
+            assert_eq!(app.preference.applied.get(), 2);
+            assert_eq!(app.preference.choice.get(), 2);
         }
     }
 
